@@ -4,15 +4,70 @@ export const config = {
   runtime: 'edge',
 };
 
+// 미리 정의된 색상 테마
+const THEMES = {
+  red: {
+    bg: '#1b1220',
+    border: '#a31d1d',
+    nameBg: '#660d1b',
+    nameBorder: '#ffa3a3',
+    nameText: '#ffffff',
+    text: '#ffe6a3',
+  },
+  purple: {
+    bg: '#161124',
+    border: '#7c3aed',
+    nameBg: '#4c1d95',
+    nameBorder: '#c4b5fd',
+    nameText: '#ffffff',
+    text: '#ede9fe',
+  },
+  blue: {
+    bg: '#0f172a',
+    border: '#2563eb',
+    nameBg: '#1e3a8a',
+    nameBorder: '#93c5fd',
+    nameText: '#ffffff',
+    text: '#e0f2fe',
+  },
+  dark: {
+    bg: '#18181b',
+    border: '#52525b',
+    nameBg: '#27272a',
+    nameBorder: '#a1a1aa',
+    nameText: '#ffffff',
+    text: '#f4f4f5',
+  },
+};
+
+// HEX 코드 안전 변환 (앞에 #이 없으면 붙여줌)
+function parseHex(val, fallback) {
+  if (!val) return fallback;
+  const cleaned = val.replace(/^#/, '').trim();
+  return /^[0-9a-fA-F]{3,8}$/.test(cleaned) ? `#${cleaned}` : fallback;
+}
+
 export default async function handler(req) {
   const { searchParams } = new URL(req.url);
 
-  // 1. 이름 파라미터
+  // 1. 색상 테마 및 개별 색상 파라미터 적용
+  const themeKey = (searchParams.get('theme') || 'red').toLowerCase();
+  const baseTheme = THEMES[themeKey] || THEMES.red;
+
+  const colors = {
+    bg: parseHex(searchParams.get('bg'), baseTheme.bg),
+    border: parseHex(searchParams.get('border'), baseTheme.border),
+    nameBg: parseHex(searchParams.get('nameBg'), baseTheme.nameBg),
+    nameBorder: parseHex(searchParams.get('nameBorder'), baseTheme.nameBorder),
+    nameText: parseHex(searchParams.get('nameText'), baseTheme.nameText),
+    text: parseHex(searchParams.get('text'), baseTheme.text),
+  };
+
+  // 2. 이름 및 대사 줄 수집
   const name = searchParams.has('name')
     ? (searchParams.get('name') || '').replace(/_/g, ' ')
     : '소피';
 
-  // 2. line1, line2, line3, line4... 개수 제한 없이 순서대로 모두 수집
   const lines = [];
   for (let i = 1; i <= 20; i++) {
     if (searchParams.has(`line${i}`)) {
@@ -20,67 +75,67 @@ export default async function handler(req) {
     }
   }
 
-  // 혹시 ?text=... 로 한 번에 길게 보낼 경우에도 지원
   if (searchParams.has('text')) {
     lines.push((searchParams.get('text') || '').replace(/_/g, ' '));
   }
 
-  // 아무 대사 파라미터도 없을 때만 기본 테스트 문구 표시
   if (lines.length === 0) {
     lines.push('이미지 테스트 중입니다.');
   }
 
-  // 3. 높이(height)를 지정하지 않으면 내용 길이에 맞춰 이미지 높이가 자동으로 늘어남
+  // 3. 불필요한 하단/후면 여백 없이 내용 높이에 딱 맞춰 렌더링
   return new ImageResponse(
     {
       type: 'div',
       props: {
         style: {
           width: '600px',
-          minHeight: '130px',
-          backgroundColor: '#1b1220',
-          border: '4px solid #a31d1d',
+          backgroundColor: colors.bg,
+          border: `4px solid ${colors.border}`,
           borderRadius: '12px',
           display: 'flex',
           flexDirection: 'column',
-          padding: '18px 24px',
+          padding: '14px 20px',
           boxSizing: 'border-box',
           fontFamily: 'sans-serif',
         },
         children: [
-          // 상단 왼쪽 이름표
-          {
-            type: 'div',
-            props: {
-              style: {
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: '#660d1b',
-                border: '1.5px solid #ffa3a3',
-                borderRadius: '6px',
-                color: '#ffffff',
-                fontSize: '15px',
-                fontWeight: 'bold',
-                padding: '3px 16px',
-                alignSelf: 'flex-start',
-                marginBottom: '12px',
-              },
-              children: name || ' ',
-            },
-          },
-          // 대사 영역 (줄 수만큼 자동 확장 + 긴 문장 자동 줄바꿈)
+          // 상단 왼쪽 이름표 (name이 비어있으면 숨김)
+          ...(name
+            ? [
+                {
+                  type: 'div',
+                  props: {
+                    style: {
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: colors.nameBg,
+                      border: `1.5px solid ${colors.nameBorder}`,
+                      borderRadius: '6px',
+                      color: colors.nameText,
+                      fontSize: '14px',
+                      fontWeight: 'bold',
+                      padding: '2px 14px',
+                      alignSelf: 'flex-start',
+                      marginBottom: '8px',
+                    },
+                    children: name,
+                  },
+                },
+              ]
+            : []),
+          // 대사 영역 (여백 최소화)
           {
             type: 'div',
             props: {
               style: {
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '8px',
-                color: '#ffe6a3',
-                fontSize: '18px',
-                lineHeight: 1.45,
-                wordBreak: 'keep-all',
+                gap: '4px',
+                color: colors.text,
+                fontSize: '17px',
+                lineHeight: 1.35,
               },
               children: lines.map((text) => ({
                 type: 'div',
@@ -88,7 +143,6 @@ export default async function handler(req) {
                   style: {
                     display: 'flex',
                     flexWrap: 'wrap',
-                    minHeight: '24px',
                   },
                   children: text || ' ',
                 },
