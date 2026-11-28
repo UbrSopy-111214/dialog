@@ -22,10 +22,7 @@ export default function handler(req, res) {
   const safeLine2 = escapeXml(line2);
   const safeLine3 = escapeXml(line3);
 
-  // 3. 소피 캐릭터 이미지 주소 (GitHub Raw URL)
-  const charImageUrl = 'https://raw.githubusercontent.com/UbrSopy-111214/dialog/main/IMG_5883.png';
-
-  // 4. 비율 유지 및 왜곡 방지가 적용된 SVG 템플릿
+  // 3. 대사 바 전용 SVG 템플릿 (왼쪽 캐릭터 액자 제거, 넓은 3줄 대사 영역 구성)
   const svg = `
     <svg width="600" height="160" viewBox="0 0 600 160" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -36,22 +33,18 @@ export default function handler(req, res) {
           }
           .dialog-text {
             color: #ffe6a3;
-            font-size: 16px;
-            line-height: 1.4;
+            font-size: 17px;
+            line-height: 1.45;
             word-break: keep-all;
             overflow-wrap: break-word;
           }
           .char-name {
             font-family: 'Gamja Flower', cursive, sans-serif;
-            font-size: 14px;
+            font-size: 15px;
             color: #ffffff;
             text-shadow: 1px 1px 2px #000000;
           }
         </style>
-        <!-- 캐릭터 액자 모서리 둥근 클리핑 영역 -->
-        <clipPath id="portrait-clip">
-          <rect x="2" y="2" width="96" height="96" rx="4" ry="4" />
-        </clipPath>
       </defs>
 
       <!-- 배경 & 붉은 판타지 장식 테두리 -->
@@ -68,30 +61,16 @@ export default function handler(req, res) {
       <path d="M 595,155 Q 570,155 570,130 Q 595,130 595,155 Z" fill="#7a1420" />
       <circle cx="580" cy="140" r="5" fill="#ff2e5c" />
 
-      <!-- 왼쪽 캐릭터 액자 영역 -->
-      <g transform="translate(20, 22)">
-        <rect x="0" y="0" width="100" height="100" rx="6" fill="#110d18" stroke="#ff4d4d" stroke-width="2"/>
-        <!-- 원본 비율을 유지한 채 중앙 기준으로 크롭(slice)하여 왜곡 방지 -->
-        <image
-          href="${charImageUrl}"
-          x="2"
-          y="2"
-          width="96"
-          height="96"
-          preserveAspectRatio="xMidYMid slice"
-          clip-path="url(#portrait-clip)"
-        />
-        <!-- 캐릭터 이름표 -->
-        <rect x="5" y="88" width="90" height="22" rx="4" fill="#660d1b" stroke="#ffa3a3" stroke-width="1.5"/>
-        <text x="50" y="104" text-anchor="middle" font-weight="bold" class="char-name">${safeName}</text>
-      </g>
+      <!-- 상단 왼쪽 화자 이름표 -->
+      <rect x="24" y="18" width="96" height="24" rx="5" fill="#660d1b" stroke="#ffa3a3" stroke-width="1.5"/>
+      <text x="72" y="35" text-anchor="middle" font-weight="bold" class="char-name">${safeName}</text>
 
-      <!-- 오른쪽 3줄 대사 영역 -->
-      <foreignObject x="138" y="20" width="442" height="120">
+      <!-- 3줄 대사 텍스트 영역 -->
+      <foreignObject x="26" y="48" width="548" height="96">
         <div xmlns="http://www.w3.org/1999/xhtml" class="font-script dialog-text" style="height: 100%; display: flex; flex-direction: column; justify-content: space-around;">
-          <p style="margin: 0; padding: 2px 0;">${safeLine1}</p>
-          <p style="margin: 0; padding: 2px 0;">${safeLine2}</p>
-          <p style="margin: 0; padding: 2px 0;">${safeLine3}</p>
+          <p style="margin: 0; padding: 1px 0;">${safeLine1}</p>
+          <p style="margin: 0; padding: 1px 0;">${safeLine2}</p>
+          <p style="margin: 0; padding: 1px 0;">${safeLine3}</p>
         </div>
       </foreignObject>
     </svg>
