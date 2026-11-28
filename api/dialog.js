@@ -79,7 +79,7 @@ export default function handler(req, res) {
   <polygon points="676,176 652,176 676,152" fill="#8f1622" />
   <circle cx="665" cy="165" r="4" fill="#ff3b5c" />
 
-  <!-- 왼쪽 캐릭터 영역 (검은 머리, 보라색 눈, 흰 상의 + 보라색 넥타이 여학생) -->
+  <!-- 왼쪽 캐릭터 영역 (검은 머리, 보라색 눈, 흰 상의 + 보라색 넥타이 여자 학생) -->
   <g transform="translate(22, 18)">
     <rect x="0" y="0" width="112" height="112" rx="6" fill="#261324" stroke="#c92a37" stroke-width="2.5" />
 
