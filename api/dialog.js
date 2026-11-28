@@ -4,7 +4,6 @@ export const config = {
   runtime: 'edge',
 };
 
-// 미리 정의된 색상 테마
 const THEMES = {
   red: {
     bg: '#1b1220',
@@ -48,17 +47,45 @@ const THEMES = {
   },
 };
 
-// HEX 코드 안전 변환 (앞에 #이 없으면 붙여줌)
 function parseHex(val, fallback) {
   if (!val) return fallback;
   const cleaned = val.replace(/^#/, '').trim();
   return /^[0-9a-fA-F]{3,8}$/.test(cleaned) ? `#${cleaned}` : fallback;
 }
 
+// 가로폭(글자 수 기준)을 넘길 때마다 줄을 새로 하나씩 추가하는 함수
+function splitIntoWrappedLines(rawText, maxCharsPerLine = 30) {
+  const normalized = String(rawText || '').replace(/_/g, ' ');
+  if (normalized.length === 0) return [''];
+
+  const result = [];
+  // 명시적 개행(\n)이 있으면 먼저 나누고, 각 줄이 길면 maxCharsPerLine 단위로 새 줄 추가
+  const paragraphs = normalized.split('\n');
+
+  for (const para of paragraphs) {
+    if (para.length === 0) {
+      result.push('');
+      continue;
+    }
+    let current = '';
+    for (const ch of para) {
+      current += ch;
+      if (current.length >= maxCharsPerLine) {
+        result.push(current);
+        current = '';
+      }
+    }
+    if (current.length > 0) {
+      result.push(current);
+    }
+  }
+
+  return result;
+}
+
 export default async function handler(req) {
   const { searchParams } = new URL(req.url);
 
-  // 1. 색상 테마 및 개별 색상 파라미터 적용
   const themeKey = (searchParams.get('theme') || 'red').toLowerCase();
   const baseTheme = THEMES[themeKey] || THEMES.red;
   const isHorror = themeKey === 'horror';
@@ -72,40 +99,54 @@ export default async function handler(req) {
     text: parseHex(searchParams.get('text'), baseTheme.text),
   };
 
-  // 2. 이름 파라미터 (없으면 기본 '소피', ?name= 으로 비우면 이름표 숨김)
   const name = searchParams.has('name')
     ? (searchParams.get('name') || '').replace(/_/g, ' ')
     : '소피';
 
-  // 3. 실제로 URL에 포함된 line 파라미터만 수집 (빈 줄 남발 방지)
-  const lines = [];
-  for (let i = 1; i <= 20; i++) {
+  // 입력된 파라미터에서 실제 줄 목록 추출
+  const rawInputs = [];
+  for (let i = 1; i <= 30; i++) {
     if (searchParams.has(`line${i}`)) {
-      const val = (searchParams.get(`line${i}`) || '').replace(/_/g, ' ');
-      lines.push(val);
+      rawInputs.push(searchParams.get(`line${i}`) || '');
     }
   }
-
   if (searchParams.has('text')) {
-    lines.push((searchParams.get('text') || '').replace(/_/g, ' '));
+    rawInputs.push(searchParams.get('text') || '');
   }
 
-  // line1~line20과 text 파라미터가 하나도 없을 때만 기본 테스트 문구 1줄 출력
-  const hasAnyTextParam =
-    searchParams.has('text') ||
-    Array.from({ length: 20 }, (_, idx) => searchParams.has(`line${idx + 1}`)).some(Boolean);
-
+  const hasAnyTextParam = rawInputs.length > 0;
   if (!hasAnyTextParam) {
-    lines.push('이미지 테스트 중입니다.');
+    rawInputs.push('이미지 테스트 중입니다.');
   }
 
-  // 4. 입력한 줄 수에 딱 맞춰 박스 높이 결정
+  // 각 입력을 가로폭에 맞춰 새 줄로 분리해 최종 줄 배열 생성
+  const wrappedLines = [];
+  for (const input of rawInputs) {
+    wrappedLines.push(...splitIntoWrappedLines(input, 30));
+  }
+
+  // 줄 수에 맞춰 박스 높이를 정확히 계산 (여백 최소화)
+  const fontSize = 17;
+  const lineHeightPx = 24;
+  const lineGapPx = 4;
+  const topBottomPadding = 24; // 위 12px + 아래 12px
+  const borderThickness = 8;  // 위 4px + 아래 4px
+  const nameBadgeHeight = name ? 30 : 0; // 이름표 + 아래 간격
+
+  const linesTotalHeight =
+    wrappedLines.length * lineHeightPx +
+    Math.max(0, wrappedLines.length - 1) * lineGapPx;
+
+  const calculatedHeight =
+    borderThickness + topBottomPadding + nameBadgeHeight + linesTotalHeight;
+
   return new ImageResponse(
     {
       type: 'div',
       props: {
         style: {
           width: '600px',
+          height: `${calculatedHeight}px`,
           backgroundColor: colors.bg,
           border: `4px solid ${colors.border}`,
           borderRadius: isHorror ? '4px' : '12px',
@@ -117,7 +158,6 @@ export default async function handler(req) {
           fontFamily: 'sans-serif',
         },
         children: [
-          // 상단 왼쪽 이름표
           ...(name
             ? [
                 {
@@ -135,6 +175,7 @@ export default async function handler(req) {
                       fontWeight: 'bold',
                       letterSpacing: isHorror ? '1.5px' : '0px',
                       padding: '2px 14px',
+                      height: '24px',
                       alignSelf: 'flex-start',
                       marginBottom: '6px',
                     },
@@ -143,26 +184,27 @@ export default async function handler(req) {
                 },
               ]
             : []),
-          // 대사 영역 (입력된 줄만 출력)
           {
             type: 'div',
             props: {
               style: {
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '4px',
+                gap: `${lineGapPx}px`,
                 color: colors.text,
-                fontSize: '17px',
-                lineHeight: 1.35,
+                fontSize: `${fontSize}px`,
+                lineHeight: `${lineHeightPx}px`,
               },
-              children: lines.map((text) => ({
+              children: wrappedLines.map((lineText) => ({
                 type: 'div',
                 props: {
                   style: {
                     display: 'flex',
-                    flexWrap: 'wrap',
+                    height: `${lineHeightPx}px`,
+                    alignItems: 'center',
+                    whiteSpace: 'pre',
                   },
-                  children: text || '\u00A0',
+                  children: lineText.length > 0 ? lineText : ' ',
                 },
               })),
             },
@@ -172,6 +214,7 @@ export default async function handler(req) {
     },
     {
       width: 600,
+      height: calculatedHeight,
     }
   );
 }
