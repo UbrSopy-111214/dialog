@@ -38,6 +38,14 @@ const THEMES = {
     nameText: '#ffffff',
     text: '#f4f4f5',
   },
+  horror: {
+    bg: '#090607',
+    border: '#7f1d1d',
+    nameBg: '#2b060a',
+    nameBorder: '#991b1b',
+    nameText: '#fca5a5',
+    text: '#e5b8b8',
+  },
 };
 
 // HEX 코드 안전 변환 (앞에 #이 없으면 붙여줌)
@@ -53,6 +61,7 @@ export default async function handler(req) {
   // 1. 색상 테마 및 개별 색상 파라미터 적용
   const themeKey = (searchParams.get('theme') || 'red').toLowerCase();
   const baseTheme = THEMES[themeKey] || THEMES.red;
+  const isHorror = themeKey === 'horror';
 
   const colors = {
     bg: parseHex(searchParams.get('bg'), baseTheme.bg),
@@ -63,15 +72,17 @@ export default async function handler(req) {
     text: parseHex(searchParams.get('text'), baseTheme.text),
   };
 
-  // 2. 이름 및 대사 줄 수집
+  // 2. 이름 파라미터 (없으면 기본 '소피', ?name= 으로 비우면 이름표 숨김)
   const name = searchParams.has('name')
     ? (searchParams.get('name') || '').replace(/_/g, ' ')
     : '소피';
 
+  // 3. 실제로 URL에 포함된 line 파라미터만 수집 (빈 줄 남발 방지)
   const lines = [];
   for (let i = 1; i <= 20; i++) {
     if (searchParams.has(`line${i}`)) {
-      lines.push((searchParams.get(`line${i}`) || '').replace(/_/g, ' '));
+      const val = (searchParams.get(`line${i}`) || '').replace(/_/g, ' ');
+      lines.push(val);
     }
   }
 
@@ -79,11 +90,16 @@ export default async function handler(req) {
     lines.push((searchParams.get('text') || '').replace(/_/g, ' '));
   }
 
-  if (lines.length === 0) {
+  // line1~line20과 text 파라미터가 하나도 없을 때만 기본 테스트 문구 1줄 출력
+  const hasAnyTextParam =
+    searchParams.has('text') ||
+    Array.from({ length: 20 }, (_, idx) => searchParams.has(`line${idx + 1}`)).some(Boolean);
+
+  if (!hasAnyTextParam) {
     lines.push('이미지 테스트 중입니다.');
   }
 
-  // 3. 불필요한 하단/후면 여백 없이 내용 높이에 딱 맞춰 렌더링
+  // 4. 입력한 줄 수에 딱 맞춰 박스 높이 결정
   return new ImageResponse(
     {
       type: 'div',
@@ -92,15 +108,16 @@ export default async function handler(req) {
           width: '600px',
           backgroundColor: colors.bg,
           border: `4px solid ${colors.border}`,
-          borderRadius: '12px',
+          borderRadius: isHorror ? '4px' : '12px',
+          boxShadow: isHorror ? 'inset 0 0 28px rgba(127, 29, 29, 0.55)' : 'none',
           display: 'flex',
           flexDirection: 'column',
-          padding: '14px 20px',
+          padding: '12px 18px',
           boxSizing: 'border-box',
           fontFamily: 'sans-serif',
         },
         children: [
-          // 상단 왼쪽 이름표 (name이 비어있으면 숨김)
+          // 상단 왼쪽 이름표
           ...(name
             ? [
                 {
@@ -112,20 +129,21 @@ export default async function handler(req) {
                       justifyContent: 'center',
                       backgroundColor: colors.nameBg,
                       border: `1.5px solid ${colors.nameBorder}`,
-                      borderRadius: '6px',
+                      borderRadius: isHorror ? '2px' : '6px',
                       color: colors.nameText,
                       fontSize: '14px',
                       fontWeight: 'bold',
+                      letterSpacing: isHorror ? '1.5px' : '0px',
                       padding: '2px 14px',
                       alignSelf: 'flex-start',
-                      marginBottom: '8px',
+                      marginBottom: '6px',
                     },
                     children: name,
                   },
                 },
               ]
             : []),
-          // 대사 영역 (여백 최소화)
+          // 대사 영역 (입력된 줄만 출력)
           {
             type: 'div',
             props: {
@@ -144,7 +162,7 @@ export default async function handler(req) {
                     display: 'flex',
                     flexWrap: 'wrap',
                   },
-                  children: text || ' ',
+                  children: text || '\u00A0',
                 },
               })),
             },
