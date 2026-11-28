@@ -7,43 +7,44 @@ export const config = {
 export default async function handler(req) {
   const { searchParams } = new URL(req.url);
 
-  // 파라미터가 아예 하나도 없을 때만 기본 테스트 문구 표시
-  const hasAnyLineParam =
-    searchParams.has('line1') || searchParams.has('line2') || searchParams.has('line3');
-
+  // 1. 이름 파라미터
   const name = searchParams.has('name')
     ? (searchParams.get('name') || '').replace(/_/g, ' ')
     : '소피';
 
-  const line1 = searchParams.has('line1')
-    ? (searchParams.get('line1') || '').replace(/_/g, ' ')
-    : hasAnyLineParam
-      ? ''
-      : '이미지 테스트 중입니다.';
+  // 2. line1, line2, line3, line4... 개수 제한 없이 순서대로 모두 수집
+  const lines = [];
+  for (let i = 1; i <= 20; i++) {
+    if (searchParams.has(`line${i}`)) {
+      lines.push((searchParams.get(`line${i}`) || '').replace(/_/g, ' '));
+    }
+  }
 
-  const line2 = searchParams.has('line2')
-    ? (searchParams.get('line2') || '').replace(/_/g, ' ')
-    : '';
+  // 혹시 ?text=... 로 한 번에 길게 보낼 경우에도 지원
+  if (searchParams.has('text')) {
+    lines.push((searchParams.get('text') || '').replace(/_/g, ' '));
+  }
 
-  const line3 = searchParams.has('line3')
-    ? (searchParams.get('line3') || '').replace(/_/g, ' ')
-    : '';
+  // 아무 대사 파라미터도 없을 때만 기본 테스트 문구 표시
+  if (lines.length === 0) {
+    lines.push('이미지 테스트 중입니다.');
+  }
 
+  // 3. 높이(height)를 지정하지 않으면 내용 길이에 맞춰 이미지 높이가 자동으로 늘어남
   return new ImageResponse(
     {
       type: 'div',
       props: {
         style: {
           width: '600px',
-          height: '160px',
+          minHeight: '130px',
           backgroundColor: '#1b1220',
           border: '4px solid #a31d1d',
           borderRadius: '12px',
           display: 'flex',
           flexDirection: 'column',
-          padding: '16px 24px',
+          padding: '18px 24px',
           boxSizing: 'border-box',
-          position: 'relative',
           fontFamily: 'sans-serif',
         },
         children: [
@@ -63,29 +64,35 @@ export default async function handler(req) {
                 fontWeight: 'bold',
                 padding: '3px 16px',
                 alignSelf: 'flex-start',
-                marginBottom: '10px',
+                marginBottom: '12px',
               },
               children: name || ' ',
             },
           },
-          // 3줄 대사 영역 (빈 줄이라도 높이 간격을 유지하도록 공백 처리)
+          // 대사 영역 (줄 수만큼 자동 확장 + 긴 문장 자동 줄바꿈)
           {
             type: 'div',
             props: {
               style: {
                 display: 'flex',
                 flexDirection: 'column',
-                justifyContent: 'space-around',
-                flex: 1,
+                gap: '8px',
                 color: '#ffe6a3',
                 fontSize: '18px',
-                lineHeight: 1.4,
+                lineHeight: 1.45,
+                wordBreak: 'keep-all',
               },
-              children: [
-                { type: 'div', props: { children: line1 || ' ' } },
-                { type: 'div', props: { children: line2 || ' ' } },
-                { type: 'div', props: { children: line3 || ' ' } },
-              ],
+              children: lines.map((text) => ({
+                type: 'div',
+                props: {
+                  style: {
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    minHeight: '24px',
+                  },
+                  children: text || ' ',
+                },
+              })),
             },
           },
         ],
@@ -93,7 +100,6 @@ export default async function handler(req) {
     },
     {
       width: 600,
-      height: 160,
     }
   );
 }
