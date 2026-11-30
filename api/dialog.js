@@ -53,23 +53,6 @@ function parseHex(val, fallback) {
   return /^[0-9a-fA-F]{3,8}$/.test(cleaned) ? `#${cleaned}` : fallback;
 }
 
-function hexToRgba(hex, alpha) {
-  const clean = (hex || '#1b1220').replace('#', '');
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean.slice(0, 6);
-  const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return `rgba(27, 18, 32, ${alpha})`;
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 function isSafeHttpUrl(raw) {
   if (!raw) return '';
   try {
@@ -83,34 +66,37 @@ function isSafeHttpUrl(raw) {
   }
 }
 
-function cleanLine(raw) {
+function cleanText(raw) {
   return String(raw || '').replace(/_/g, ' ').trim();
 }
 
-function wrapToMaxLines(rawText, maxCharsPerLine = 42, maxLines = 3) {
-  const text = cleanLine(rawText);
-  if (!text) return [];
-
+// 한 줄이 길어지면 다음 줄로 내리고, 최대 줄 수를 넘기면 …으로 자름
+function buildLines(rawInputs, maxChars = 42, maxLines = 3) {
   const lines = [];
-  let current = '';
 
-  for (const ch of text) {
-    current += ch;
-    if (current.length >= maxCharsPerLine) {
-      lines.push(current);
-      current = '';
-      if (lines.length === maxLines) {
-        break;
+  for (const input of rawInputs) {
+    const text = cleanText(input);
+    if (!text) continue;
+
+    let current = '';
+    for (const ch of text) {
+      current += ch;
+      if (current.length >= maxChars) {
+        lines.push(current);
+        current = '';
+        if (lines.length === maxLines) {
+          return lines.map((line, idx) =>
+            idx === maxLines - 1 && text.length > maxChars * maxLines
+              ? `${line.slice(0, maxChars - 1)}…`
+              : line
+          );
+        }
       }
     }
-  }
 
-  if (lines.length < maxLines && current.length > 0) {
-    lines.push(current);
-  } else if (lines.length === maxLines && current.length > 0) {
-    const lastIdx = maxLines - 1;
-    const base = lines[lastIdx].slice(0, Math.max(0, maxCharsPerLine - 1)).trimEnd();
-    lines[lastIdx] = `${base}…`;
+    if (current.length > 0 && lines.length < maxLines) {
+      lines.push(current);
+    }
   }
 
   return lines;
@@ -132,20 +118,13 @@ export default async function handler(req) {
     text: parseHex(searchParams.get('text'), baseTheme.text),
   };
 
-  const rawName = searchParams.has('name') ? (searchParams.get('name') || '') : '소피';
-  const name = cleanLine(rawName).slice(0, 24);
+  const name = searchParams.has('name')
+    ? cleanText(searchParams.get('name')).slice(0, 24)
+    : '소피';
 
   const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg'));
   const charImgUrl = isSafeHttpUrl(searchParams.get('charImg'));
-  const hasAnyImage = Boolean(bgImgUrl || charImgUrl);
-
-  const opacityParam = parseFloat(searchParams.get('opacity'));
-  const panelAlpha =
-    !Number.isNaN(opacityParam) && opacityParam >= 0 && opacityParam <= 1
-      ? opacityParam
-      : hasAnyImage
-        ? 0.68
-        : 1;
+  const activeImgUrl = charImgUrl || bgImgUrl;
 
   const hasAnyLine =
     searchParams.has('line1') || searchParams.has('line2') || searchParams.has('line3');
@@ -158,107 +137,110 @@ export default async function handler(req) {
       ]
     : ['이미지 테스트 중입니다.'];
 
-  const displayLines = [];
-  for (const input of rawInputs) {
-    const remaining = 3 - displayLines.length;
-    if (remaining <= 0) break;
-    const wrapped = wrapToMaxLines(input, 42, remaining);
-    displayLines.push(...wrapped);
+  const lines = buildLines(rawInputs, 42, 3);
+  if (lines.length === 0) {
+    lines.push(' ');
   }
 
-  // 전체 캔버스: 이미지가 있을 때는 위쪽까지 넉넉히 보이도록 600x240, 이미지가 없으면 600x170
-  const canvasHeight = hasAnyImage ? 240 : 170;
-  // 대사 바 본체 위치 및 높이 (하단에 배치해 위쪽 이미지와 이름표 돌출 공간 확보)
-  const boxTop = hasAnyImage ? 72 : 16;
-  const boxHeight = hasAnyImage ? 156 : 142;
+  // 이미지 유무에 따라 전체 높이를 명확히 지정
+  const imgHeight = activeImgUrl ? 150 : 0;
+  const boxHeight = 140;
+  const totalHeight = imgHeight + boxHeight;
 
-  const canvasChildren = [];
+  const children = [];
 
-  // 1. 전체 캔버스 뒤쪽 이미지 레이어 (위쪽까지 잘리지 않게 전체 영역에 배치)
-  if (bgImgUrl) {
-    canvasChildren.push({
-      type: 'img',
+  // 1. 상단 이미지 영역 (이미지가 있을 때만 표시, 잘림 없이 비율 유지)
+  if (activeImgUrl) {
+    children.push({
+      type: 'div',
       props: {
-        src: bgImgUrl,
         style: {
-          position: 'absolute',
-          top: 0,
-          left: 0,
           width: '600px',
-          height: `${canvasHeight}px`,
-          objectFit: 'cover',
-          objectPosition: 'center top',
-          opacity: 0.9,
+          height: `${imgHeight}px`,
+          backgroundColor: colors.bg,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
         },
+        children: [
+          {
+            type: 'img',
+            props: {
+              src: activeImgUrl,
+              style: {
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                objectPosition: 'center 20%',
+              },
+            },
+          },
+        ],
       },
     });
   }
 
-  if (charImgUrl) {
-    canvasChildren.push({
-      type: 'img',
-      props: {
-        src: charImgUrl,
-        style: {
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: '600px',
-          height: `${canvasHeight}px`,
-          objectFit: 'cover',
-          objectPosition: 'center 15%',
-          opacity: bgImgUrl ? 0.6 : 0.9,
-        },
-      },
-    });
-  }
-
-  // 2. 반투명 대사 바 본체 (이미지 위에 올라감)
-  canvasChildren.push({
+  // 2. 하단 대사 바 영역 (고정 높이 140px, 이름표 + 최대 3줄 대사)
+  children.push({
     type: 'div',
     props: {
       style: {
-        position: 'absolute',
-        top: `${boxTop}px`,
-        left: '10px',
-        width: '580px',
+        width: '600px',
         height: `${boxHeight}px`,
-        backgroundColor: hexToRgba(colors.bg, panelAlpha),
-        border: `4px solid ${colors.border}`,
-        borderRadius: isHorror ? '4px' : '12px',
-        boxShadow: isHorror ? 'inset 0 0 28px rgba(127, 29, 29, 0.45)' : 'none',
+        backgroundColor: colors.bg,
+        borderTop: `4px solid ${colors.border}`,
+        borderBottom: `4px solid ${colors.border}`,
+        borderLeft: `4px solid ${colors.border}`,
+        borderRight: `4px solid ${colors.border}`,
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'center',
-        padding: '18px 18px 10px 18px',
+        justifyContent: 'flex-start',
+        padding: '10px 18px',
         boxSizing: 'border-box',
       },
       children: [
+        ...(name
+          ? [
+              {
+                type: 'div',
+                props: {
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    alignSelf: 'flex-start',
+                    backgroundColor: colors.nameBg,
+                    border: `1.5px solid ${colors.nameBorder}`,
+                    borderRadius: isHorror ? '2px' : '6px',
+                    color: colors.nameText,
+                    fontSize: '14px',
+                    fontWeight: 'bold',
+                    padding: '2px 12px',
+                    marginBottom: '6px',
+                  },
+                  children: name,
+                },
+              },
+            ]
+          : []),
         {
           type: 'div',
           props: {
             style: {
               display: 'flex',
               flexDirection: 'column',
-              justifyContent: 'center',
               gap: '4px',
-              width: '100%',
               color: colors.text,
               fontSize: '17px',
-              lineHeight: 1.32,
+              lineHeight: 1.3,
             },
-            children: [0, 1, 2].map((idx) => ({
+            children: lines.map((line) => ({
               type: 'div',
               props: {
                 style: {
                   display: 'flex',
-                  height: '23px',
-                  alignItems: 'center',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
                 },
-                children: displayLines[idx] || ' ',
+                children: line || ' ',
               },
             })),
           },
@@ -267,52 +249,24 @@ export default async function handler(req) {
     },
   });
 
-  // 3. 이름표 (대사 바 상단 경계선 위로 살짝 올라오되 캔버스 위쪽 잘림 없이 배치)
-  if (name) {
-    canvasChildren.push({
-      type: 'div',
-      props: {
-        style: {
-          position: 'absolute',
-          top: `${Math.max(2, boxTop - 15)}px`,
-          left: '26px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: colors.nameBg,
-          border: `1.5px solid ${colors.nameBorder}`,
-          borderRadius: isHorror ? '2px' : '6px',
-          color: colors.nameText,
-          fontSize: '14px',
-          fontWeight: 'bold',
-          letterSpacing: isHorror ? '1.2px' : '0px',
-          padding: '2px 14px',
-          whiteSpace: 'nowrap',
-        },
-        children: name,
-      },
-    });
-  }
-
   return new ImageResponse(
     {
       type: 'div',
       props: {
         style: {
           width: '600px',
-          height: `${canvasHeight}px`,
+          height: `${totalHeight}px`,
           backgroundColor: colors.bg,
           display: 'flex',
-          position: 'relative',
-          boxSizing: 'border-box',
+          flexDirection: 'column',
           fontFamily: 'sans-serif',
         },
-        children: canvasChildren,
+        children,
       },
     },
     {
       width: 600,
-      height: canvasHeight,
+      height: totalHeight,
     }
   );
 }
