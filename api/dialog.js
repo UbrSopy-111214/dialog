@@ -53,23 +53,6 @@ function parseHex(val, fallback) {
   return /^[0-9a-fA-F]{3,8}$/.test(cleaned) ? `#${cleaned}` : fallback;
 }
 
-function hexToRgba(hex, alpha) {
-  const clean = (hex || '#1b1220').replace('#', '');
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean.slice(0, 6);
-  const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return `rgba(27, 18, 32, ${alpha})`;
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 function isSafeHttpUrl(raw) {
   if (!raw) return '';
   try {
@@ -83,44 +66,17 @@ function isSafeHttpUrl(raw) {
   }
 }
 
-function cleanLine(raw) {
-  return String(raw || '').replace(/_/g, ' ').trim();
-}
-
-function wrapToMaxLines(rawText, maxCharsPerLine = 42, maxLines = 3) {
-  const text = cleanLine(rawText);
-  if (!text) return [];
-
-  const lines = [];
-  let current = '';
-
-  for (const ch of text) {
-    current += ch;
-    if (current.length >= maxCharsPerLine) {
-      lines.push(current);
-      current = '';
-      if (lines.length === maxLines) {
-        break;
-      }
-    }
-  }
-
-  if (lines.length < maxLines && current.length > 0) {
-    lines.push(current);
-  } else if (lines.length === maxLines && current.length > 0) {
-    const lastIdx = maxLines - 1;
-    const base = lines[lastIdx].slice(0, Math.max(0, maxCharsPerLine - 1)).trimEnd();
-    lines[lastIdx] = `${base}…`;
-  }
-
-  return lines;
+function truncateWithEllipsis(str, maxLen) {
+  const clean = String(str || '').replace(/_/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
 }
 
 export default async function handler(req) {
   const { searchParams } = new URL(req.url);
 
-  const themeKey = (searchParams.get('theme') || 'blue').toLowerCase();
-  const baseTheme = THEMES[themeKey] || THEMES.blue;
+  const themeKey = (searchParams.get('theme') || 'red').toLowerCase();
+  const baseTheme = THEMES[themeKey] || THEMES.red;
   const isHorror = themeKey === 'horror';
 
   const colors = {
@@ -132,45 +88,39 @@ export default async function handler(req) {
     text: parseHex(searchParams.get('text'), baseTheme.text),
   };
 
-  const rawName = searchParams.has('name') ? (searchParams.get('name') || '') : '이름';
-  const name = cleanLine(rawName).slice(0, 24);
+  // 이름: 길어도 잘리지 않게 넓게 허용(최대 24자), 비어있으면 숨김
+  const rawName = searchParams.has('name') ? (searchParams.get('name') || '') : '소피';
+  const name = truncateWithEllipsis(rawName, 24);
 
-  const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg') || searchParams.get('charImg'));
-  const hasBg = Boolean(bgImgUrl);
-
-  const width = 800;
-  const height = hasBg ? 420 : 190;
-
-  const opacityParam = parseFloat(searchParams.get('opacity'));
-  const boxAlpha =
-    !Number.isNaN(opacityParam) && opacityParam >= 0 && opacityParam <= 1
-      ? opacityParam
-      : hasBg
-        ? 0.78
-        : 1;
-
+  // 대사 3줄 고정 (더 길면 … 처리, 파라미터 없으면 빈 줄)
   const hasAnyLine =
     searchParams.has('line1') || searchParams.has('line2') || searchParams.has('line3');
 
-  const rawInputs = hasAnyLine
-    ? [
-        searchParams.get('line1') || '',
-        searchParams.get('line2') || '',
-        searchParams.get('line3') || '',
-      ]
-    : ['이미지 테스트 중입니다.'];
+  const line1 = hasAnyLine
+    ? truncateWithEllipsis(searchParams.get('line1') || '', 38)
+    : '이미지 테스트 중입니다.';
+  const line2 = hasAnyLine
+    ? truncateWithEllipsis(searchParams.get('line2') || '', 38)
+    : '';
+  const line3 = hasAnyLine
+    ? truncateWithEllipsis(searchParams.get('line3') || '', 38)
+    : '';
 
-  const displayLines = [];
-  for (const input of rawInputs) {
-    const remaining = 3 - displayLines.length;
-    if (remaining <= 0) break;
-    displayLines.push(...wrapToMaxLines(input, 46, remaining));
-  }
+  // 배경 / 캐릭터 이미지 링크
+  const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg'));
+  const charImgUrl = isSafeHttpUrl(searchParams.get('charImg'));
+  const removeCharBgParam = searchParams.get('removeBg');
+  // 배경 이미지가 없고 removeBg가 0/false가 아니면 캐릭터 배경 제거 블렌드 적용
+  const shouldRemoveCharBg =
+    Boolean(charImgUrl) &&
+    !bgImgUrl &&
+    removeCharBgParam !== '0' &&
+    String(removeCharBgParam).toLowerCase() !== 'false';
 
   const children = [];
 
-  // 1. 배경 이미지 (있을 때만 캔버스 전체 뒤쪽에 배치)
-  if (hasBg) {
+  // 1. 배경 이미지 (있을 때만 추가)
+  if (bgImgUrl) {
     children.push({
       type: 'img',
       props: {
@@ -179,90 +129,56 @@ export default async function handler(req) {
           position: 'absolute',
           top: 0,
           left: 0,
-          width: `${width}px`,
-          height: `${height}px`,
+          width: '100%',
+          height: '100%',
           objectFit: 'cover',
+          opacity: 0.45,
         },
       },
     });
   }
 
-  // 2. 게임 대사 바 본체 (배경이 있으면 하단에 배치, 없으면 전체 영역 차지)
-  const boxHeight = 154;
-  const boxTop = hasBg ? height - boxHeight - 18 : 18;
-
-  children.push({
-    type: 'div',
-    props: {
-      style: {
-        position: 'absolute',
-        left: '24px',
-        top: `${boxTop}px`,
-        width: `${width - 48}px`,
-        height: `${boxHeight}px`,
-        backgroundColor: hexToRgba(colors.bg, boxAlpha),
-        border: `3px solid ${colors.border}`,
-        borderRadius: isHorror ? '4px' : '12px',
-        boxShadow: isHorror
-          ? 'inset 0 0 28px rgba(127, 29, 29, 0.5)'
-          : '0 8px 24px rgba(0, 0, 0, 0.45)',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        padding: '24px 24px 14px 24px',
-        boxSizing: 'border-box',
-      },
-      children: [
-        {
-          type: 'div',
-          props: {
-            style: {
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              color: colors.text,
-              fontSize: '19px',
-              lineHeight: 1.38,
-            },
-            children: [0, 1, 2].map((idx) => ({
-              type: 'div',
-              props: {
-                style: {
-                  display: 'flex',
-                  height: '26px',
-                  alignItems: 'center',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                },
-                children: displayLines[idx] || ' ',
-              },
-            })),
-          },
+  // 2. 캐릭터 이미지 (있을 때만 추가, 배경 이미지 없을 시 배경 제거 블렌드 적용)
+  if (charImgUrl) {
+    children.push({
+      type: 'img',
+      props: {
+        src: charImgUrl,
+        style: {
+          position: 'absolute',
+          right: '14px',
+          bottom: '4px',
+          width: '126px',
+          height: '146px',
+          objectFit: 'contain',
+          objectPosition: 'bottom right',
+          mixBlendMode: shouldRemoveCharBg ? 'multiply' : 'normal',
+          filter: shouldRemoveCharBg ? 'contrast(1.12)' : 'none',
         },
-      ],
-    },
-  });
+      },
+    });
+  }
 
-  // 3. 이름표 (잘림이 없도록 대사 바 상단 선에 맞춰 안쪽 여백 확보)
+  // 3. 이름표 (대사 바 상단 테두리 경계선 위로 돌출 + 글자 길이에 맞춰 가로 확장)
   if (name) {
     children.push({
       type: 'div',
       props: {
         style: {
           position: 'absolute',
-          left: '42px',
-          top: `${Math.max(4, boxTop - 14)}px`,
+          top: '-15px',
+          left: '20px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: colors.nameBg,
-          border: `2px solid ${colors.nameBorder}`,
-          borderRadius: isHorror ? '2px' : '8px',
+          border: `1.5px solid ${colors.nameBorder}`,
+          borderRadius: isHorror ? '2px' : '6px',
           color: colors.nameText,
-          fontSize: '15px',
+          fontSize: '14px',
           fontWeight: 'bold',
-          padding: '3px 16px',
+          letterSpacing: isHorror ? '1.2px' : '0px',
+          padding: '2px 14px',
           whiteSpace: 'nowrap',
         },
         children: name,
@@ -270,25 +186,75 @@ export default async function handler(req) {
     });
   }
 
+  // 4. 3줄 대사 텍스트 영역 (캐릭터가 있을 때만 오른쪽 여백 확보)
+  const textRightPadding = charImgUrl ? '148px' : '20px';
+
+  children.push({
+    type: 'div',
+    props: {
+      style: {
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        gap: '6px',
+        width: '100%',
+        height: '100%',
+        paddingTop: '8px',
+        paddingRight: textRightPadding,
+        color: colors.text,
+        fontSize: '17px',
+        lineHeight: 1.35,
+        position: 'relative',
+      },
+      children: [
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', whiteSpace: 'nowrap' },
+            children: line1 || ' ',
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', whiteSpace: 'nowrap' },
+            children: line2 || ' ',
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', whiteSpace: 'nowrap' },
+            children: line3 || ' ',
+          },
+        },
+      ],
+    },
+  });
+
   return new ImageResponse(
     {
       type: 'div',
       props: {
         style: {
-          width: `${width}px`,
-          height: `${height}px`,
+          width: '600px',
+          height: '170px',
           backgroundColor: colors.bg,
+          border: `4px solid ${colors.border}`,
+          borderRadius: isHorror ? '4px' : '12px',
+          boxShadow: isHorror ? 'inset 0 0 28px rgba(127, 29, 29, 0.55)' : 'none',
           display: 'flex',
           position: 'relative',
-          overflow: 'hidden',
+          padding: '14px 20px',
+          boxSizing: 'border-box',
           fontFamily: 'sans-serif',
         },
         children,
       },
     },
     {
-      width,
-      height,
+      width: 600,
+      height: 170,
     }
   );
 }
