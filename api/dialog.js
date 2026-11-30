@@ -13,6 +13,7 @@ const THEMES = {
     nameText: '#ffffff',
     text: '#ffe6a3',
     slotBg: '#120b16',
+    slotBorder: '#6e1616',
   },
   purple: {
     bg: '#161124',
@@ -21,7 +22,8 @@ const THEMES = {
     nameBorder: '#c4b5fd',
     nameText: '#ffffff',
     text: '#ede9fe',
-    slotBg: '#0e0a18',
+    slotBg: '#100c1b',
+    slotBorder: '#5b21b6',
   },
   blue: {
     bg: '#0f172a',
@@ -31,6 +33,7 @@ const THEMES = {
     nameText: '#ffffff',
     text: '#e0f2fe',
     slotBg: '#090f1d',
+    slotBorder: '#1d4ed8',
   },
   dark: {
     bg: '#18181b',
@@ -39,7 +42,8 @@ const THEMES = {
     nameBorder: '#a1a1aa',
     nameText: '#ffffff',
     text: '#f4f4f5',
-    slotBg: '#101012',
+    slotBg: '#111114',
+    slotBorder: '#3f3f46',
   },
   horror: {
     bg: '#090607',
@@ -49,6 +53,7 @@ const THEMES = {
     nameText: '#fca5a5',
     text: '#e5b8b8',
     slotBg: '#050304',
+    slotBorder: '#5c1414',
   },
 };
 
@@ -71,49 +76,59 @@ function isSafeHttpUrl(raw) {
   }
 }
 
-// 한 줄 최대 글자 수에 맞춰 다음 줄로 넘기고, 최대 줄 수를 넘기면 … 처리
-function buildWrappedLines(rawInputs, maxCharsPerLine, maxLines) {
+function cleanText(raw) {
+  return String(raw || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// 한 줄이 최대 글자 수를 넘기면 다음 줄로 넘기는 줄바꿈 함수
+function wrapToLines(rawText, maxCharsPerLine) {
+  const text = cleanText(rawText);
+  if (!text) return [];
+
   const lines = [];
+  let current = '';
 
-  for (const raw of rawInputs) {
-    const clean = String(raw || '').replace(/_/g, ' ');
-    const segments = clean.split('\n');
-
-    for (const seg of segments) {
-      if (seg.length === 0) {
-        lines.push('');
-        continue;
-      }
-
-      let current = '';
-      for (const ch of seg) {
-        const next = current + ch;
-        if (next.length > maxCharsPerLine) {
-          lines.push(current.trimEnd());
-          current = ch === ' ' ? '' : ch;
-        } else {
-          current = next;
-        }
-      }
-      if (current.length > 0) {
-        lines.push(current.trimEnd());
-      }
+  for (const ch of text) {
+    if (current.length >= maxCharsPerLine) {
+      lines.push(current.trimStart());
+      current = ch === ' ' ? '' : ch;
+    } else {
+      current += ch;
     }
   }
 
-  if (lines.length <= maxLines) {
-    return lines;
+  if (current.trim().length > 0) {
+    lines.push(current.trim());
   }
 
-  const trimmed = lines.slice(0, maxLines);
+  return lines;
+}
+
+// 고정 박스(600x170) 안에 들어갈 최대 줄 수(4줄)로 맞추고, 넘치는 뒷부분은 … 처리
+function buildFixedLines(rawInputs, maxCharsPerLine, maxLines = 4) {
+  const allWrapped = [];
+
+  for (const input of rawInputs) {
+    allWrapped.push(...wrapToLines(input, maxCharsPerLine));
+  }
+
+  if (allWrapped.length === 0) {
+    return ['이미지 테스트 중입니다.'];
+  }
+
+  if (allWrapped.length <= maxLines) {
+    return allWrapped;
+  }
+
+  const sliced = allWrapped.slice(0, maxLines);
   const lastIdx = maxLines - 1;
-  const lastLine = trimmed[lastIdx] || '';
-  trimmed[lastIdx] =
+  const lastLine = sliced[lastIdx];
+  sliced[lastIdx] =
     lastLine.length >= maxCharsPerLine
-      ? `${lastLine.slice(0, Math.max(0, maxCharsPerLine - 1)).trimEnd()}…`
+      ? `${lastLine.slice(0, Math.max(1, maxCharsPerLine - 1)).trimEnd()}…`
       : `${lastLine}…`;
 
-  return trimmed;
+  return sliced;
 }
 
 export default async function handler(req) {
@@ -130,16 +145,26 @@ export default async function handler(req) {
     nameBorder: parseHex(searchParams.get('nameBorder'), baseTheme.nameBorder),
     nameText: parseHex(searchParams.get('nameText'), baseTheme.nameText),
     text: parseHex(searchParams.get('text'), baseTheme.text),
-    slotBg: baseTheme.slotBg,
+    slotBg: parseHex(searchParams.get('slotBg'), baseTheme.slotBg),
+    slotBorder: parseHex(searchParams.get('slotBorder'), baseTheme.slotBorder),
   };
 
-  // 이름 (오른쪽으로 넓게 확보하되 너무 길면 … 처리)
+  // 이름: 잘리지 않고 오른쪽으로 자연스럽게 확장 (최대 24자)
   const rawName = searchParams.has('name') ? (searchParams.get('name') || '') : '소피';
-  const cleanName = rawName.replace(/_/g, ' ').trim();
+  const cleanedName = cleanText(rawName);
   const name =
-    cleanName.length > 22 ? `${cleanName.slice(0, 21).trimEnd()}…` : cleanName;
+    cleanedName.length > 24
+      ? `${cleanedName.slice(0, 23).trimEnd()}…`
+      : cleanedName;
 
-  // 입력된 대사 파라미터 수집
+  // 배경 / 캐릭터 이미지 링크
+  const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg'));
+  const charImgUrl = isSafeHttpUrl(searchParams.get('charImg'));
+  const hasRightImageSlot = Boolean(charImgUrl);
+
+  // 오른쪽 이미지 칸이 있을 때는 한 줄 글자 수 제한을 살짝 줄여서 이미지 칸과 겹치지 않게 함
+  const maxCharsPerLine = hasRightImageSlot ? 24 : 36;
+
   const rawInputs = [];
   for (let i = 1; i <= 20; i++) {
     if (searchParams.has(`line${i}`)) {
@@ -149,26 +174,8 @@ export default async function handler(req) {
   if (searchParams.has('text')) {
     rawInputs.push(searchParams.get('text') || '');
   }
-  if (rawInputs.length === 0) {
-    rawInputs.push('이미지 테스트 중입니다.');
-  }
 
-  // 배경 / 캐릭터 이미지 링크
-  const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg'));
-  const charImgUrl = isSafeHttpUrl(searchParams.get('charImg'));
-  const removeCharBgParam = searchParams.get('removeBg');
-  const shouldRemoveCharBg =
-    Boolean(charImgUrl) &&
-    !bgImgUrl &&
-    removeCharBgParam !== '0' &&
-    String(removeCharBgParam).toLowerCase() !== 'false';
-
-  // 캐릭터 칸이 왼쪽에 있을 때와 없을 때 한 줄 글자 수 및 최대 줄 수 계산
-  const hasCharSlot = Boolean(charImgUrl);
-  const maxCharsPerLine = hasCharSlot ? 24 : 36;
-  const maxLines = 4;
-
-  const displayLines = buildWrappedLines(rawInputs, maxCharsPerLine, maxLines);
+  const displayLines = buildFixedLines(rawInputs, maxCharsPerLine, 4);
 
   const children = [];
 
@@ -191,24 +198,94 @@ export default async function handler(req) {
     });
   }
 
-  // 2. 왼쪽 캐릭터 칸 (charImg가 있을 때만 표시)
-  if (hasCharSlot) {
+  // 2. 왼쪽 구역: 이름표(잘리지 않게 상단 안쪽 배치) + 대사 텍스트
+  children.push({
+    type: 'div',
+    props: {
+      style: {
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'flex-start',
+        flex: 1,
+        height: '100%',
+        paddingTop: '10px',
+        paddingLeft: '18px',
+        paddingRight: hasRightImageSlot ? '12px' : '18px',
+        paddingBottom: '12px',
+        position: 'relative',
+        overflow: 'hidden',
+      },
+      children: [
+        ...(name
+          ? [
+              {
+                type: 'div',
+                props: {
+                  style: {
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    alignSelf: 'flex-start',
+                    backgroundColor: colors.nameBg,
+                    border: `1.5px solid ${colors.nameBorder}`,
+                    borderRadius: isHorror ? '2px' : '6px',
+                    color: colors.nameText,
+                    fontSize: '14px',
+                    fontWeight: 'bold',
+                    letterSpacing: isHorror ? '1.2px' : '0px',
+                    padding: '2px 14px',
+                    marginBottom: '8px',
+                    whiteSpace: 'nowrap',
+                  },
+                  children: name,
+                },
+              },
+            ]
+          : []),
+        {
+          type: 'div',
+          props: {
+            style: {
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              gap: '4px',
+              flex: 1,
+              color: colors.text,
+              fontSize: '16px',
+              lineHeight: 1.35,
+              overflow: 'hidden',
+            },
+            children: displayLines.map((line) => ({
+              type: 'div',
+              props: {
+                style: {
+                  display: 'flex',
+                  whiteSpace: 'nowrap',
+                },
+                children: line,
+              },
+            })),
+          },
+        },
+      ],
+    },
+  });
+
+  // 3. 오른쪽 전용 이미지 칸 (charImg가 있을 때만 표시, 칸 크기에 꽉 맞게 배치)
+  if (hasRightImageSlot) {
     children.push({
       type: 'div',
       props: {
         style: {
-          width: '124px',
-          height: '134px',
-          marginTop: '22px',
-          marginRight: '14px',
+          width: '136px',
+          height: '100%',
           backgroundColor: colors.slotBg,
-          border: `1.5px solid ${colors.border}`,
-          borderRadius: isHorror ? '3px' : '8px',
+          borderLeft: `2px solid ${colors.slotBorder}`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           overflow: 'hidden',
-          flexShrink: 0,
           position: 'relative',
         },
         children: [
@@ -217,12 +294,10 @@ export default async function handler(req) {
             props: {
               src: charImgUrl,
               style: {
-                width: '100%',
-                height: '100%',
+                width: '136px',
+                height: '162px',
                 objectFit: 'cover',
-                objectPosition: 'center top',
-                mixBlendMode: shouldRemoveCharBg ? 'multiply' : 'normal',
-                filter: shouldRemoveCharBg ? 'contrast(1.12)' : 'none',
+                objectPosition: 'center',
               },
             },
           },
@@ -230,64 +305,6 @@ export default async function handler(req) {
       },
     });
   }
-
-  // 3. 이름표 (잘리지 않도록 박스 안쪽 상단에 위치, 긴 이름도 오른쪽으로 확장)
-  if (name) {
-    children.push({
-      type: 'div',
-      props: {
-        style: {
-          position: 'absolute',
-          top: '8px',
-          left: '16px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: colors.nameBg,
-          border: `1.5px solid ${colors.nameBorder}`,
-          borderRadius: isHorror ? '2px' : '6px',
-          color: colors.nameText,
-          fontSize: '13px',
-          fontWeight: 'bold',
-          letterSpacing: isHorror ? '1px' : '0px',
-          padding: '2px 12px',
-          whiteSpace: 'nowrap',
-        },
-        children: name,
-      },
-    });
-  }
-
-  // 4. 오른쪽 대사 영역 (왼쪽 캐릭터 칸과 절대 겹치지 않는 영역)
-  children.push({
-    type: 'div',
-    props: {
-      style: {
-        flex: 1,
-        height: '100%',
-        paddingTop: name ? '24px' : '4px',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        gap: '4px',
-        color: colors.text,
-        fontSize: '16px',
-        lineHeight: 1.35,
-        overflow: 'hidden',
-        position: 'relative',
-      },
-      children: displayLines.map((lineText) => ({
-        type: 'div',
-        props: {
-          style: {
-            display: 'flex',
-            whiteSpace: 'nowrap',
-          },
-          children: lineText || '\u00A0',
-        },
-      })),
-    },
-  });
 
   return new ImageResponse(
     {
@@ -301,11 +318,11 @@ export default async function handler(req) {
           borderRadius: isHorror ? '4px' : '12px',
           boxShadow: isHorror ? 'inset 0 0 28px rgba(127, 29, 29, 0.55)' : 'none',
           display: 'flex',
-          alignItems: 'flex-start',
-          position: 'relative',
-          padding: '10px 16px',
-          boxSizing: 'border-box',
+          flexDirection: 'row',
+          alignItems: 'stretch',
           overflow: 'hidden',
+          position: 'relative',
+          boxSizing: 'border-box',
           fontFamily: 'sans-serif',
         },
         children,
