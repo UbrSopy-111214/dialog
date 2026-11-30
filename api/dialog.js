@@ -8,52 +8,82 @@ const THEMES = {
   red: {
     bg: '#1b1220',
     border: '#a31d1d',
-    nameBg: '#660d1b',
-    nameBorder: '#ffa3a3',
+    nameBg: '#5e0b18',
+    nameBorder: '#ffb3b3',
     nameText: '#ffffff',
     text: '#ffe6a3',
-    slotBg: '#120b16',
-    slotBorder: '#6e1616',
+    radius: '12px',
+    nameRadius: '6px',
   },
   purple: {
     bg: '#161124',
     border: '#7c3aed',
     nameBg: '#4c1d95',
-    nameBorder: '#c4b5fd',
+    nameBorder: '#ddd6fe',
     nameText: '#ffffff',
     text: '#ede9fe',
-    slotBg: '#100c1b',
-    slotBorder: '#5b21b6',
+    radius: '12px',
+    nameRadius: '8px',
   },
   blue: {
-    bg: '#0f172a',
+    bg: '#0b192c',
     border: '#2563eb',
-    nameBg: '#1e3a8a',
+    nameBg: '#172554',
     nameBorder: '#93c5fd',
     nameText: '#ffffff',
     text: '#e0f2fe',
-    slotBg: '#090f1d',
-    slotBorder: '#1d4ed8',
+    radius: '12px',
+    nameRadius: '6px',
   },
   dark: {
-    bg: '#18181b',
+    bg: '#141417',
     border: '#52525b',
     nameBg: '#27272a',
-    nameBorder: '#a1a1aa',
+    nameBorder: '#d4d4d8',
     nameText: '#ffffff',
     text: '#f4f4f5',
-    slotBg: '#111114',
-    slotBorder: '#3f3f46',
+    radius: '10px',
+    nameRadius: '5px',
   },
   horror: {
-    bg: '#090607',
-    border: '#7f1d1d',
-    nameBg: '#2b060a',
-    nameBorder: '#991b1b',
-    nameText: '#fca5a5',
-    text: '#e5b8b8',
-    slotBg: '#050304',
-    slotBorder: '#5c1414',
+    bg: '#090708',
+    border: '#451a1f',
+    nameBg: '#1c0c10',
+    nameBorder: '#7f1d1d',
+    nameText: '#fecaca',
+    text: '#e2d4d4',
+    radius: '6px',
+    nameRadius: '4px',
+  },
+  letter: {
+    bg: '#fffdf7',
+    border: '#c2a878',
+    nameBg: '#f3e8d2',
+    nameBorder: '#b08d57',
+    nameText: '#4a3520',
+    text: '#3b2f23',
+    radius: '8px',
+    nameRadius: '5px',
+  },
+  parchment: {
+    bg: '#e6d2a8',
+    border: '#8c6239',
+    nameBg: '#cbb07c',
+    nameBorder: '#734d26',
+    nameText: '#2e1d0e',
+    text: '#382412',
+    radius: '10px',
+    nameRadius: '5px',
+  },
+  romance: {
+    bg: '#26121d',
+    border: '#f472b6',
+    nameBg: '#831843',
+    nameBorder: '#fbcfe8',
+    nameText: '#fff1f2',
+    text: '#fce7f3',
+    radius: '16px',
+    nameRadius: '10px',
   },
 };
 
@@ -63,80 +93,500 @@ function parseHex(val, fallback) {
   return /^[0-9a-fA-F]{3,8}$/.test(cleaned) ? `#${cleaned}` : fallback;
 }
 
-function isSafeHttpUrl(raw) {
-  if (!raw) return '';
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol === 'http:' || u.protocol === 'https:') {
-      return u.toString();
-    }
-    return '';
-  } catch {
-    return '';
-  }
+// 한 줄 최대 글자 수를 넘기면 말줄임표(…)로 자르기
+function truncateWithEllipsis(str, maxChars) {
+  const clean = String(str || '').replace(/_/g, ' ').trim();
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, Math.max(1, maxChars - 1))}…`;
 }
 
-function cleanText(raw) {
-  return String(raw || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-// 한 줄이 최대 글자 수를 넘기면 다음 줄로 넘기는 줄바꿈 함수
-function wrapToLines(rawText, maxCharsPerLine) {
-  const text = cleanText(rawText);
-  if (!text) return [];
-
-  const lines = [];
-  let current = '';
-
-  for (const ch of text) {
-    if (current.length >= maxCharsPerLine) {
-      lines.push(current.trimStart());
-      current = ch === ' ' ? '' : ch;
-    } else {
-      current += ch;
-    }
+// 테마별 장식 레이어 생성
+function renderThemeDecoration(themeKey) {
+  if (themeKey === 'red') {
+    // 상장/문장 스타일 코너 장식 및 중앙 하단 작은 문장
+    return [
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            top: '8px',
+            right: '10px',
+            width: '28px',
+            height: '28px',
+            borderTop: '2px solid #f59e0b',
+            borderRight: '2px solid #f59e0b',
+            borderTopRightRadius: '6px',
+            opacity: 0.85,
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '8px',
+            left: '10px',
+            width: '28px',
+            height: '28px',
+            borderBottom: '2px solid #f59e0b',
+            borderLeft: '2px solid #f59e0b',
+            borderBottomLeftRadius: '6px',
+            opacity: 0.85,
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '7px',
+            right: '14px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+            opacity: 0.75,
+          },
+          children: [
+            {
+              type: 'div',
+              props: {
+                style: {
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '9999px',
+                  border: '1.5px solid #fbbf24',
+                  backgroundColor: '#7f1d1d',
+                },
+              },
+            },
+            {
+              type: 'div',
+              props: {
+                style: {
+                  width: '18px',
+                  height: '2px',
+                  backgroundColor: '#f59e0b',
+                },
+              },
+            },
+          ],
+        },
+      },
+    ];
   }
 
-  if (current.trim().length > 0) {
-    lines.push(current.trim());
+  if (themeKey === 'purple') {
+    // 꽃잎/꽃송이 장식
+    return [
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            top: '8px',
+            right: '12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '26px',
+            height: '26px',
+            opacity: 0.9,
+          },
+          children: [
+            {
+              type: 'div',
+              props: {
+                style: {
+                  position: 'absolute',
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#c084fc',
+                  top: '2px',
+                },
+              },
+            },
+            {
+              type: 'div',
+              props: {
+                style: {
+                  position: 'absolute',
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#c084fc',
+                  bottom: '2px',
+                },
+              },
+            },
+            {
+              type: 'div',
+              props: {
+                style: {
+                  position: 'absolute',
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#a855f7',
+                  left: '2px',
+                },
+              },
+            },
+            {
+              type: 'div',
+              props: {
+                style: {
+                  position: 'absolute',
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#a855f7',
+                  right: '2px',
+                },
+              },
+            },
+            {
+              type: 'div',
+              props: {
+                style: {
+                  position: 'absolute',
+                  width: '7px',
+                  height: '7px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#fef08a',
+                },
+              },
+            },
+          ],
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '8px',
+            right: '14px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '5px',
+            opacity: 0.8,
+          },
+          children: [
+            {
+              type: 'div',
+              props: {
+                style: {
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#d8b4fe',
+                },
+              },
+            },
+            {
+              type: 'div',
+              props: {
+                style: {
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '9999px',
+                  backgroundColor: '#f0abfc',
+                },
+              },
+            },
+          ],
+        },
+      },
+    ];
   }
 
-  return lines;
-}
-
-// 고정 박스(600x170) 안에 들어갈 최대 줄 수(4줄)로 맞추고, 넘치는 뒷부분은 … 처리
-function buildFixedLines(rawInputs, maxCharsPerLine, maxLines = 4) {
-  const allWrapped = [];
-
-  for (const input of rawInputs) {
-    allWrapped.push(...wrapToLines(input, maxCharsPerLine));
+  if (themeKey === 'blue') {
+    // 물결 마법 라인 + 물방울 장식
+    return [
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '12px',
+            left: '24px',
+            right: '24px',
+            height: '10px',
+            borderBottom: '2px dashed rgba(125, 211, 252, 0.55)',
+            borderRadius: '9999px',
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            top: '12px',
+            right: '18px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+          },
+          children: [
+            {
+              type: 'div',
+              props: {
+                style: {
+                  width: '8px',
+                  height: '11px',
+                  borderRadius: '50% 50% 50% 50% / 65% 65% 35% 35%',
+                  backgroundColor: '#38bdf8',
+                  opacity: 0.85,
+                },
+              },
+            },
+            {
+              type: 'div',
+              props: {
+                style: {
+                  width: '6px',
+                  height: '8px',
+                  borderRadius: '50% 50% 50% 50% / 65% 65% 35% 35%',
+                  backgroundColor: '#7dd3fc',
+                  marginTop: '6px',
+                  opacity: 0.75,
+                },
+              },
+            },
+          ],
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '20px',
+            right: '36px',
+            width: '7px',
+            height: '10px',
+            borderRadius: '50% 50% 50% 50% / 65% 65% 35% 35%',
+            backgroundColor: '#bae6fd',
+            opacity: 0.8,
+          },
+        },
+      },
+    ];
   }
 
-  if (allWrapped.length === 0) {
-    return ['이미지 테스트 중입니다.'];
+  if (themeKey === 'dark') {
+    // 외곽에서 안쪽으로 스며드는 짧은 흰색 그라데이션 테두리 효과
+    return [
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '16px',
+            background:
+              'linear-gradient(to bottom, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0))',
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: '16px',
+            background:
+              'linear-gradient(to top, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0))',
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: '18px',
+            background:
+              'linear-gradient(to right, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0))',
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: '18px',
+            background:
+              'linear-gradient(to left, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0))',
+          },
+        },
+      },
+    ];
   }
 
-  if (allWrapped.length <= maxLines) {
-    return allWrapped;
+  if (themeKey === 'horror') {
+    // 피·해골 대신 어두운 검은색 몽글몽글한 그림자 덩어리 효과
+    return [
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '-8px',
+            right: '24px',
+            width: '54px',
+            height: '28px',
+            borderRadius: '9999px',
+            backgroundColor: '#030203',
+            boxShadow: '0 0 18px 8px #030203',
+            opacity: 0.92,
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '4px',
+            right: '62px',
+            width: '34px',
+            height: '22px',
+            borderRadius: '9999px',
+            backgroundColor: '#050304',
+            boxShadow: '0 0 14px 6px #050304',
+            opacity: 0.85,
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            top: '18px',
+            right: '14px',
+            width: '38px',
+            height: '24px',
+            borderRadius: '9999px',
+            backgroundColor: '#040203',
+            boxShadow: '0 0 16px 6px #040203',
+            opacity: 0.8,
+          },
+        },
+      },
+    ];
   }
 
-  const sliced = allWrapped.slice(0, maxLines);
-  const lastIdx = maxLines - 1;
-  const lastLine = sliced[lastIdx];
-  sliced[lastIdx] =
-    lastLine.length >= maxCharsPerLine
-      ? `${lastLine.slice(0, Math.max(1, maxCharsPerLine - 1)).trimEnd()}…`
-      : `${lastLine}…`;
+  if (themeKey === 'letter') {
+    // 편지지 가로 밑줄(노트 선)
+    return [1, 2, 3].map((rowIdx) => ({
+      type: 'div',
+      props: {
+        style: {
+          position: 'absolute',
+          left: '20px',
+          right: '20px',
+          top: `${54 + rowIdx * 30}px`,
+          height: '1px',
+          backgroundColor: 'rgba(180, 141, 87, 0.35)',
+        },
+      },
+    }));
+  }
 
-  return sliced;
+  if (themeKey === 'parchment') {
+    // 낡은 양피지 가장자리 그을음/세월 자국
+    return [
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            inset: '4px',
+            border: '1px dashed rgba(115, 77, 38, 0.45)',
+            borderRadius: '7px',
+          },
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '10px',
+            right: '14px',
+            width: '26px',
+            height: '26px',
+            borderRadius: '9999px',
+            backgroundColor: 'rgba(139, 94, 43, 0.18)',
+          },
+        },
+      },
+    ];
+  }
+
+  if (themeKey === 'romance') {
+    // 로맨스 부드러운 하트/별빛 포인트
+    return [
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            top: '10px',
+            right: '14px',
+            color: '#f9a8d4',
+            fontSize: '16px',
+            opacity: 0.85,
+          },
+          children: '♥',
+        },
+      },
+      {
+        type: 'div',
+        props: {
+          style: {
+            position: 'absolute',
+            bottom: '10px',
+            right: '18px',
+            color: '#fbcfe8',
+            fontSize: '13px',
+            opacity: 0.75,
+          },
+          children: '✦',
+        },
+      },
+    ];
+  }
+
+  return [];
 }
 
 export default async function handler(req) {
   const { searchParams } = new URL(req.url);
 
-  const themeKey = (searchParams.get('theme') || 'red').toLowerCase();
-  const baseTheme = THEMES[themeKey] || THEMES.red;
-  const isHorror = themeKey === 'horror';
+  // 1. 테마 및 색상 지정
+  const rawTheme = (searchParams.get('theme') || 'red').toLowerCase();
+  const themeKey = THEMES[rawTheme] ? rawTheme : 'red';
+  const baseTheme = THEMES[themeKey];
 
   const colors = {
     bg: parseHex(searchParams.get('bg'), baseTheme.bg),
@@ -145,167 +595,51 @@ export default async function handler(req) {
     nameBorder: parseHex(searchParams.get('nameBorder'), baseTheme.nameBorder),
     nameText: parseHex(searchParams.get('nameText'), baseTheme.nameText),
     text: parseHex(searchParams.get('text'), baseTheme.text),
-    slotBg: parseHex(searchParams.get('slotBg'), baseTheme.slotBg),
-    slotBorder: parseHex(searchParams.get('slotBorder'), baseTheme.slotBorder),
   };
 
-  // 이름: 잘리지 않고 오른쪽으로 자연스럽게 확장 (최대 24자)
-  const rawName = searchParams.has('name') ? (searchParams.get('name') || '') : '소피';
-  const cleanedName = cleanText(rawName);
-  const name =
-    cleanedName.length > 24
-      ? `${cleanedName.slice(0, 23).trimEnd()}…`
-      : cleanedName;
+  // 2. 이름 파라미터 (없으면 '소피', ?name= 로 비우면 이름표 미표시)
+  const rawName = searchParams.has('name')
+    ? (searchParams.get('name') || '').replace(/_/g, ' ').trim()
+    : '소피';
+  const name = rawName ? truncateWithEllipsis(rawName, 14) : '';
 
-  // 배경 / 캐릭터 이미지 링크
-  const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg'));
-  const charImgUrl = isSafeHttpUrl(searchParams.get('charImg'));
-  const hasRightImageSlot = Boolean(charImgUrl);
-
-  // 오른쪽 이미지 칸이 있을 때는 한 줄 글자 수 제한을 살짝 줄여서 이미지 칸과 겹치지 않게 함
-  const maxCharsPerLine = hasRightImageSlot ? 24 : 36;
-
-  const rawInputs = [];
+  // 3. 최대 3줄까지만 출력, 4번째 줄 이상이나 한 줄 초과분은 '…'으로 표시
+  const collected = [];
   for (let i = 1; i <= 20; i++) {
     if (searchParams.has(`line${i}`)) {
-      rawInputs.push(searchParams.get(`line${i}`) || '');
+      collected.push((searchParams.get(`line${i}`) || '').replace(/_/g, ' '));
     }
   }
   if (searchParams.has('text')) {
-    rawInputs.push(searchParams.get('text') || '');
+    collected.push((searchParams.get('text') || '').replace(/_/g, ' '));
   }
 
-  const displayLines = buildFixedLines(rawInputs, maxCharsPerLine, 4);
-
-  const children = [];
-
-  // 1. 배경 이미지 (있을 때만 추가)
-  if (bgImgUrl) {
-    children.push({
-      type: 'img',
-      props: {
-        src: bgImgUrl,
-        style: {
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          opacity: 0.35,
-        },
-      },
-    });
+  let finalLines = ['', '', ''];
+  if (collected.length === 0) {
+    finalLines = ['이미지 테스트 중입니다.', '', ''];
+  } else if (collected.length === 1 && collected[0].length > 34) {
+    // 한 줄에 길게 이어 쓴 경우 앞 3줄 분량으로 나누고 넘치면 '…' 처리
+    const full = collected[0].trim();
+    const maxTotal = 34 * 3;
+    const clipped = full.length > maxTotal ? `${full.slice(0, maxTotal - 1)}…` : full;
+    finalLines = [
+      clipped.slice(0, 34),
+      clipped.slice(34, 68),
+      clipped.slice(68, 102),
+    ];
+  } else {
+    finalLines = [
+      truncateWithEllipsis(collected[0] || '', 34),
+      truncateWithEllipsis(collected[1] || '', 34),
+      collected.length > 3
+        ? truncateWithEllipsis(`${collected[2] || ''} …`, 34)
+        : truncateWithEllipsis(collected[2] || '', 34),
+    ];
   }
 
-  // 2. 왼쪽 구역: 이름표(잘리지 않게 상단 안쪽 배치) + 대사 텍스트
-  children.push({
-    type: 'div',
-    props: {
-      style: {
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'flex-start',
-        flex: 1,
-        height: '100%',
-        paddingTop: '10px',
-        paddingLeft: '18px',
-        paddingRight: hasRightImageSlot ? '12px' : '18px',
-        paddingBottom: '12px',
-        position: 'relative',
-        overflow: 'hidden',
-      },
-      children: [
-        ...(name
-          ? [
-              {
-                type: 'div',
-                props: {
-                  style: {
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    alignSelf: 'flex-start',
-                    backgroundColor: colors.nameBg,
-                    border: `1.5px solid ${colors.nameBorder}`,
-                    borderRadius: isHorror ? '2px' : '6px',
-                    color: colors.nameText,
-                    fontSize: '14px',
-                    fontWeight: 'bold',
-                    letterSpacing: isHorror ? '1.2px' : '0px',
-                    padding: '2px 14px',
-                    marginBottom: '8px',
-                    whiteSpace: 'nowrap',
-                  },
-                  children: name,
-                },
-              },
-            ]
-          : []),
-        {
-          type: 'div',
-          props: {
-            style: {
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              gap: '4px',
-              flex: 1,
-              color: colors.text,
-              fontSize: '16px',
-              lineHeight: 1.35,
-              overflow: 'hidden',
-            },
-            children: displayLines.map((line) => ({
-              type: 'div',
-              props: {
-                style: {
-                  display: 'flex',
-                  whiteSpace: 'nowrap',
-                },
-                children: line,
-              },
-            })),
-          },
-        },
-      ],
-    },
-  });
+  const decorations = renderThemeDecoration(themeKey);
 
-  // 3. 오른쪽 전용 이미지 칸 (charImg가 있을 때만 표시, 칸 크기에 꽉 맞게 배치)
-  if (hasRightImageSlot) {
-    children.push({
-      type: 'div',
-      props: {
-        style: {
-          width: '136px',
-          height: '100%',
-          backgroundColor: colors.slotBg,
-          borderLeft: `2px solid ${colors.slotBorder}`,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          position: 'relative',
-        },
-        children: [
-          {
-            type: 'img',
-            props: {
-              src: charImgUrl,
-              style: {
-                width: '136px',
-                height: '162px',
-                objectFit: 'cover',
-                objectPosition: 'center',
-              },
-            },
-          },
-        ],
-      },
-    });
-  }
-
+  // 4. 고정 크기(600x170) 렌더링 — 크기 확장/축소 없음
   return new ImageResponse(
     {
       type: 'div',
@@ -314,18 +648,79 @@ export default async function handler(req) {
           width: '600px',
           height: '170px',
           backgroundColor: colors.bg,
-          border: `4px solid ${colors.border}`,
-          borderRadius: isHorror ? '4px' : '12px',
-          boxShadow: isHorror ? 'inset 0 0 28px rgba(127, 29, 29, 0.55)' : 'none',
+          border: `3px solid ${colors.border}`,
+          borderRadius: baseTheme.radius,
           display: 'flex',
-          flexDirection: 'row',
-          alignItems: 'stretch',
-          overflow: 'hidden',
+          flexDirection: 'column',
           position: 'relative',
+          overflow: 'hidden',
+          padding: '8px 20px 14px 20px',
           boxSizing: 'border-box',
           fontFamily: 'sans-serif',
         },
-        children,
+        children: [
+          // 테마별 장식
+          ...decorations,
+
+          // 상단 경계선 바로 아래 밀착된 이름표 (길이에 따라 오른쪽으로 확장)
+          ...(name
+            ? [
+                {
+                  type: 'div',
+                  props: {
+                    style: {
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      minWidth: '84px',
+                      maxWidth: '240px',
+                      height: '24px',
+                      padding: '0 12px',
+                      backgroundColor: colors.nameBg,
+                      border: `1.5px solid ${colors.nameBorder}`,
+                      borderRadius: baseTheme.nameRadius,
+                      color: colors.nameText,
+                      fontSize: '13px',
+                      fontWeight: 'bold',
+                      alignSelf: 'flex-start',
+                      marginBottom: '6px',
+                      zIndex: 2,
+                    },
+                    children: name,
+                  },
+                },
+              ]
+            : []),
+
+          // 고정 3줄 대사 영역
+          {
+            type: 'div',
+            props: {
+              style: {
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                height: name ? '110px' : '138px',
+                color: colors.text,
+                fontSize: '17px',
+                lineHeight: '32px',
+                zIndex: 2,
+              },
+              children: finalLines.map((lineText) => ({
+                type: 'div',
+                props: {
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    height: '32px',
+                    whiteSpace: 'pre',
+                  },
+                  children: lineText || ' ',
+                },
+              })),
+            },
+          },
+        ],
       },
     },
     {
