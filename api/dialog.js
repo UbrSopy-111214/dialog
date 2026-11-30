@@ -53,34 +53,23 @@ function parseHex(val, fallback) {
   return /^[0-9a-fA-F]{3,8}$/.test(cleaned) ? `#${cleaned}` : fallback;
 }
 
-// 가로폭(글자 수 기준)을 넘길 때마다 줄을 새로 하나씩 추가하는 함수
-function splitIntoWrappedLines(rawText, maxCharsPerLine = 30) {
-  const normalized = String(rawText || '').replace(/_/g, ' ');
-  if (normalized.length === 0) return [''];
-
-  const result = [];
-  // 명시적 개행(\n)이 있으면 먼저 나누고, 각 줄이 길면 maxCharsPerLine 단위로 새 줄 추가
-  const paragraphs = normalized.split('\n');
-
-  for (const para of paragraphs) {
-    if (para.length === 0) {
-      result.push('');
-      continue;
+function isSafeHttpUrl(raw) {
+  if (!raw) return '';
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      return u.toString();
     }
-    let current = '';
-    for (const ch of para) {
-      current += ch;
-      if (current.length >= maxCharsPerLine) {
-        result.push(current);
-        current = '';
-      }
-    }
-    if (current.length > 0) {
-      result.push(current);
-    }
+    return '';
+  } catch {
+    return '';
   }
+}
 
-  return result;
+function truncateWithEllipsis(str, maxLen) {
+  const clean = String(str || '').replace(/_/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
 }
 
 export default async function handler(req) {
@@ -99,46 +88,149 @@ export default async function handler(req) {
     text: parseHex(searchParams.get('text'), baseTheme.text),
   };
 
-  const name = searchParams.has('name')
-    ? (searchParams.get('name') || '').replace(/_/g, ' ')
-    : '소피';
+  // 이름: 길어도 잘리지 않게 넓게 허용(최대 24자), 비어있으면 숨김
+  const rawName = searchParams.has('name') ? (searchParams.get('name') || '') : '소피';
+  const name = truncateWithEllipsis(rawName, 24);
 
-  // 입력된 파라미터에서 실제 줄 목록 추출
-  const rawInputs = [];
-  for (let i = 1; i <= 30; i++) {
-    if (searchParams.has(`line${i}`)) {
-      rawInputs.push(searchParams.get(`line${i}`) || '');
-    }
+  // 대사 3줄 고정 (더 길면 … 처리, 파라미터 없으면 빈 줄)
+  const hasAnyLine =
+    searchParams.has('line1') || searchParams.has('line2') || searchParams.has('line3');
+
+  const line1 = hasAnyLine
+    ? truncateWithEllipsis(searchParams.get('line1') || '', 38)
+    : '이미지 테스트 중입니다.';
+  const line2 = hasAnyLine
+    ? truncateWithEllipsis(searchParams.get('line2') || '', 38)
+    : '';
+  const line3 = hasAnyLine
+    ? truncateWithEllipsis(searchParams.get('line3') || '', 38)
+    : '';
+
+  // 배경 / 캐릭터 이미지 링크
+  const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg'));
+  const charImgUrl = isSafeHttpUrl(searchParams.get('charImg'));
+  const removeCharBgParam = searchParams.get('removeBg');
+  // 배경 이미지가 없고 removeBg가 0/false가 아니면 캐릭터 배경 제거 블렌드 적용
+  const shouldRemoveCharBg =
+    Boolean(charImgUrl) &&
+    !bgImgUrl &&
+    removeCharBgParam !== '0' &&
+    String(removeCharBgParam).toLowerCase() !== 'false';
+
+  const children = [];
+
+  // 1. 배경 이미지 (있을 때만 추가)
+  if (bgImgUrl) {
+    children.push({
+      type: 'img',
+      props: {
+        src: bgImgUrl,
+        style: {
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          opacity: 0.45,
+        },
+      },
+    });
   }
-  if (searchParams.has('text')) {
-    rawInputs.push(searchParams.get('text') || '');
+
+  // 2. 캐릭터 이미지 (있을 때만 추가, 배경 이미지 없을 시 배경 제거 블렌드 적용)
+  if (charImgUrl) {
+    children.push({
+      type: 'img',
+      props: {
+        src: charImgUrl,
+        style: {
+          position: 'absolute',
+          right: '14px',
+          bottom: '4px',
+          width: '126px',
+          height: '146px',
+          objectFit: 'contain',
+          objectPosition: 'bottom right',
+          mixBlendMode: shouldRemoveCharBg ? 'multiply' : 'normal',
+          filter: shouldRemoveCharBg ? 'contrast(1.12)' : 'none',
+        },
+      },
+    });
   }
 
-  const hasAnyTextParam = rawInputs.length > 0;
-  if (!hasAnyTextParam) {
-    rawInputs.push('이미지 테스트 중입니다.');
+  // 3. 이름표 (대사 바 상단 테두리 경계선 위로 돌출 + 글자 길이에 맞춰 가로 확장)
+  if (name) {
+    children.push({
+      type: 'div',
+      props: {
+        style: {
+          position: 'absolute',
+          top: '-15px',
+          left: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.nameBg,
+          border: `1.5px solid ${colors.nameBorder}`,
+          borderRadius: isHorror ? '2px' : '6px',
+          color: colors.nameText,
+          fontSize: '14px',
+          fontWeight: 'bold',
+          letterSpacing: isHorror ? '1.2px' : '0px',
+          padding: '2px 14px',
+          whiteSpace: 'nowrap',
+        },
+        children: name,
+      },
+    });
   }
 
-  // 각 입력을 가로폭에 맞춰 새 줄로 분리해 최종 줄 배열 생성
-  const wrappedLines = [];
-  for (const input of rawInputs) {
-    wrappedLines.push(...splitIntoWrappedLines(input, 30));
-  }
+  // 4. 3줄 대사 텍스트 영역 (캐릭터가 있을 때만 오른쪽 여백 확보)
+  const textRightPadding = charImgUrl ? '148px' : '20px';
 
-  // 줄 수에 맞춰 박스 높이를 정확히 계산 (여백 최소화)
-  const fontSize = 17;
-  const lineHeightPx = 24;
-  const lineGapPx = 4;
-  const topBottomPadding = 24; // 위 12px + 아래 12px
-  const borderThickness = 8;  // 위 4px + 아래 4px
-  const nameBadgeHeight = name ? 30 : 0; // 이름표 + 아래 간격
-
-  const linesTotalHeight =
-    wrappedLines.length * lineHeightPx +
-    Math.max(0, wrappedLines.length - 1) * lineGapPx;
-
-  const calculatedHeight =
-    borderThickness + topBottomPadding + nameBadgeHeight + linesTotalHeight;
+  children.push({
+    type: 'div',
+    props: {
+      style: {
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        gap: '6px',
+        width: '100%',
+        height: '100%',
+        paddingTop: '8px',
+        paddingRight: textRightPadding,
+        color: colors.text,
+        fontSize: '17px',
+        lineHeight: 1.35,
+        position: 'relative',
+      },
+      children: [
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', whiteSpace: 'nowrap' },
+            children: line1 || ' ',
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', whiteSpace: 'nowrap' },
+            children: line2 || ' ',
+          },
+        },
+        {
+          type: 'div',
+          props: {
+            style: { display: 'flex', whiteSpace: 'nowrap' },
+            children: line3 || ' ',
+          },
+        },
+      ],
+    },
+  });
 
   return new ImageResponse(
     {
@@ -146,75 +238,23 @@ export default async function handler(req) {
       props: {
         style: {
           width: '600px',
-          height: `${calculatedHeight}px`,
+          height: '170px',
           backgroundColor: colors.bg,
           border: `4px solid ${colors.border}`,
           borderRadius: isHorror ? '4px' : '12px',
           boxShadow: isHorror ? 'inset 0 0 28px rgba(127, 29, 29, 0.55)' : 'none',
           display: 'flex',
-          flexDirection: 'column',
-          padding: '12px 18px',
+          position: 'relative',
+          padding: '14px 20px',
           boxSizing: 'border-box',
           fontFamily: 'sans-serif',
         },
-        children: [
-          ...(name
-            ? [
-                {
-                  type: 'div',
-                  props: {
-                    style: {
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: colors.nameBg,
-                      border: `1.5px solid ${colors.nameBorder}`,
-                      borderRadius: isHorror ? '2px' : '6px',
-                      color: colors.nameText,
-                      fontSize: '14px',
-                      fontWeight: 'bold',
-                      letterSpacing: isHorror ? '1.5px' : '0px',
-                      padding: '2px 14px',
-                      height: '24px',
-                      alignSelf: 'flex-start',
-                      marginBottom: '6px',
-                    },
-                    children: name,
-                  },
-                },
-              ]
-            : []),
-          {
-            type: 'div',
-            props: {
-              style: {
-                display: 'flex',
-                flexDirection: 'column',
-                gap: `${lineGapPx}px`,
-                color: colors.text,
-                fontSize: `${fontSize}px`,
-                lineHeight: `${lineHeightPx}px`,
-              },
-              children: wrappedLines.map((lineText) => ({
-                type: 'div',
-                props: {
-                  style: {
-                    display: 'flex',
-                    height: `${lineHeightPx}px`,
-                    alignItems: 'center',
-                    whiteSpace: 'pre',
-                  },
-                  children: lineText.length > 0 ? lineText : ' ',
-                },
-              })),
-            },
-          },
-        ],
+        children,
       },
     },
     {
       width: 600,
-      height: calculatedHeight,
+      height: 170,
     }
   );
 }
