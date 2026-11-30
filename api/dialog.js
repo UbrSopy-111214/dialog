@@ -70,12 +70,6 @@ function hexToRgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function parseDimension(val, fallback, min = 200, max = 1200) {
-  const n = parseInt(val, 10);
-  if (Number.isNaN(n)) return fallback;
-  return Math.max(min, Math.min(max, n));
-}
-
 function isSafeHttpUrl(raw) {
   if (!raw) return '';
   try {
@@ -125,8 +119,8 @@ function wrapToMaxLines(rawText, maxCharsPerLine = 42, maxLines = 3) {
 export default async function handler(req) {
   const { searchParams } = new URL(req.url);
 
-  const themeKey = (searchParams.get('theme') || 'red').toLowerCase();
-  const baseTheme = THEMES[themeKey] || THEMES.red;
+  const themeKey = (searchParams.get('theme') || 'blue').toLowerCase();
+  const baseTheme = THEMES[themeKey] || THEMES.blue;
   const isHorror = themeKey === 'horror';
 
   const colors = {
@@ -138,28 +132,21 @@ export default async function handler(req) {
     text: parseHex(searchParams.get('text'), baseTheme.text),
   };
 
-  const rawName = searchParams.has('name') ? (searchParams.get('name') || '') : '소피';
+  const rawName = searchParams.has('name') ? (searchParams.get('name') || '') : '이름';
   const name = cleanLine(rawName).slice(0, 24);
 
-  const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg'));
-  const charImgUrl = isSafeHttpUrl(searchParams.get('charImg'));
-  const hasAnyImage = Boolean(bgImgUrl || charImgUrl);
+  const bgImgUrl = isSafeHttpUrl(searchParams.get('bgImg') || searchParams.get('charImg'));
+  const hasBg = Boolean(bgImgUrl);
 
-  // 이미지가 있을 때는 이미지 크기에 맞춘 캔버스(기본 600x340), 없으면 대사 바 크기(600x170)
-  const canvasWidth = hasAnyImage
-    ? parseDimension(searchParams.get('imgW') || searchParams.get('w'), 600, 300, 1200)
-    : 600;
-  const canvasHeight = hasAnyImage
-    ? parseDimension(searchParams.get('imgH') || searchParams.get('h'), 340, 200, 900)
-    : 170;
+  const width = 800;
+  const height = hasBg ? 420 : 190;
 
-  // 대사 바 투명도 (이미지가 있을 때 뒤 이미지가 은은하게 비침)
   const opacityParam = parseFloat(searchParams.get('opacity'));
   const boxAlpha =
     !Number.isNaN(opacityParam) && opacityParam >= 0 && opacityParam <= 1
       ? opacityParam
-      : hasAnyImage
-        ? 0.72
+      : hasBg
+        ? 0.78
         : 1;
 
   const hasAnyLine =
@@ -177,14 +164,13 @@ export default async function handler(req) {
   for (const input of rawInputs) {
     const remaining = 3 - displayLines.length;
     if (remaining <= 0) break;
-    const wrapped = wrapToMaxLines(input, 42, remaining);
-    displayLines.push(...wrapped);
+    displayLines.push(...wrapToMaxLines(input, 46, remaining));
   }
 
   const children = [];
 
-  // 1. 맨 뒤 큰 이미지 레이어 (이미지가 있을 때만 표시, 잘림 없이 비율 맞춰 채움)
-  if (bgImgUrl) {
+  // 1. 배경 이미지 (있을 때만 캔버스 전체 뒤쪽에 배치)
+  if (hasBg) {
     children.push({
       type: 'img',
       props: {
@@ -193,53 +179,37 @@ export default async function handler(req) {
           position: 'absolute',
           top: 0,
           left: 0,
-          width: `${canvasWidth}px`,
-          height: `${canvasHeight}px`,
+          width: `${width}px`,
+          height: `${height}px`,
           objectFit: 'cover',
         },
       },
     });
   }
 
-  if (charImgUrl) {
-    children.push({
-      type: 'img',
-      props: {
-        src: charImgUrl,
-        style: {
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: `${canvasWidth}px`,
-          height: `${canvasHeight}px`,
-          objectFit: 'contain',
-          objectPosition: 'center top',
-        },
-      },
-    });
-  }
-
-  // 2. 대사 바 영역 (이미지가 있으면 아래쪽에 반투명하게 올라가고, 없으면 전체 영역 차지)
-  const boxHeight = 152;
-  const boxTop = hasAnyImage ? Math.max(16, canvasHeight - boxHeight - 14) : 14;
+  // 2. 게임 대사 바 본체 (배경이 있으면 하단에 배치, 없으면 전체 영역 차지)
+  const boxHeight = 154;
+  const boxTop = hasBg ? height - boxHeight - 18 : 18;
 
   children.push({
     type: 'div',
     props: {
       style: {
         position: 'absolute',
-        left: '14px',
+        left: '24px',
         top: `${boxTop}px`,
-        width: `${canvasWidth - 28}px`,
+        width: `${width - 48}px`,
         height: `${boxHeight}px`,
         backgroundColor: hexToRgba(colors.bg, boxAlpha),
-        border: `4px solid ${colors.border}`,
+        border: `3px solid ${colors.border}`,
         borderRadius: isHorror ? '4px' : '12px',
-        boxShadow: isHorror ? 'inset 0 0 28px rgba(127, 29, 29, 0.45)' : 'none',
+        boxShadow: isHorror
+          ? 'inset 0 0 28px rgba(127, 29, 29, 0.5)'
+          : '0 8px 24px rgba(0, 0, 0, 0.45)',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'center',
-        padding: '18px 18px 10px 18px',
+        padding: '24px 24px 14px 24px',
         boxSizing: 'border-box',
       },
       children: [
@@ -249,17 +219,17 @@ export default async function handler(req) {
             style: {
               display: 'flex',
               flexDirection: 'column',
-              gap: '4px',
+              gap: '6px',
               color: colors.text,
-              fontSize: '17px',
-              lineHeight: 1.32,
+              fontSize: '19px',
+              lineHeight: 1.38,
             },
             children: [0, 1, 2].map((idx) => ({
               type: 'div',
               props: {
                 style: {
                   display: 'flex',
-                  height: '23px',
+                  height: '26px',
                   alignItems: 'center',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
@@ -274,27 +244,25 @@ export default async function handler(req) {
     },
   });
 
-  // 3. 이름표 (잘리지 않도록 대사 바 상단선 위로 살짝 걸치되 캔버스 안쪽에 배치)
+  // 3. 이름표 (잘림이 없도록 대사 바 상단 선에 맞춰 안쪽 여백 확보)
   if (name) {
-    const nameTop = Math.max(2, boxTop - 13);
     children.push({
       type: 'div',
       props: {
         style: {
           position: 'absolute',
-          top: `${nameTop}px`,
-          left: '30px',
+          left: '42px',
+          top: `${Math.max(4, boxTop - 14)}px`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: colors.nameBg,
-          border: `1.5px solid ${colors.nameBorder}`,
-          borderRadius: isHorror ? '2px' : '6px',
+          border: `2px solid ${colors.nameBorder}`,
+          borderRadius: isHorror ? '2px' : '8px',
           color: colors.nameText,
-          fontSize: '14px',
+          fontSize: '15px',
           fontWeight: 'bold',
-          letterSpacing: isHorror ? '1.2px' : '0px',
-          padding: '2px 14px',
+          padding: '3px 16px',
           whiteSpace: 'nowrap',
         },
         children: name,
@@ -307,8 +275,8 @@ export default async function handler(req) {
       type: 'div',
       props: {
         style: {
-          width: `${canvasWidth}px`,
-          height: `${canvasHeight}px`,
+          width: `${width}px`,
+          height: `${height}px`,
           backgroundColor: colors.bg,
           display: 'flex',
           position: 'relative',
@@ -319,8 +287,8 @@ export default async function handler(req) {
       },
     },
     {
-      width: canvasWidth,
-      height: canvasHeight,
+      width,
+      height,
     }
   );
 }
